@@ -134,6 +134,16 @@ fun FamilyMapView(
     val centerCallback by rememberUpdatedState(onCenterChange)
     val pxCallback by rememberUpdatedState(onPreviewPx)
     var camTick by remember { mutableStateOf(0) }
+    // 일반 ↔ 위성(스카이뷰) 전환. 선택은 기억해서 모든 지도 화면에 같이 적용
+    val mapPrefs = remember { ctx.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE) }
+    var satellite by remember { mutableStateOf(mapPrefs.getBoolean("satellite", false)) }
+    LaunchedEffect(kakaoMap, satellite) {
+        val map = kakaoMap ?: return@LaunchedEffect
+        try {
+            map.changeMapType(if (satellite) com.kakao.vectormap.MapType.SKYVIEW else com.kakao.vectormap.MapType.NORMAL)
+        } catch (_: Exception) {
+        }
+    }
 
     // 지도 시작 (한 번만)
     DisposableEffect(mapView) {
@@ -261,6 +271,20 @@ fun FamilyMapView(
                 fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
+        }
+        androidx.compose.material3.Surface(
+            onClick = {
+                satellite = !satellite
+                mapPrefs.edit().putBoolean("satellite", satellite).apply()
+            },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(42.dp),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = Color.White.copy(alpha = 0.94f),
+            shadowElevation = 4.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(if (satellite) "일반" else "위성", fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color(0xFF2962FF))
+            }
         }
     }
 }
