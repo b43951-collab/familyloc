@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -194,7 +196,11 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
             horizontalAlignment = Alignment.End,
         ) {
             SmallFloatingActionButton(onClick = { MapStyle.toggle(ctx) }) {
-                Text(if (MapStyle.satellite) "일반" else "위성", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Icon(
+                    LayersIcon,
+                    contentDescription = if (MapStyle.satellite) "일반 지도" else "위성 지도",
+                    tint = if (MapStyle.satellite) Color(0xFF2962FF) else LocalContentColor.current,
+                )
             }
             SmallFloatingActionButton(onClick = {
                 // 선택한 가족(없으면 내) 위치의 로드뷰를 카카오맵(앱 또는 웹)으로 연다
@@ -214,7 +220,7 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
                     }
                 }
             }) {
-                Text("로드뷰", fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                Icon(Icons.Default.Person, contentDescription = "로드뷰")
             }
             SmallFloatingActionButton(
                 onClick = { showSos = true },

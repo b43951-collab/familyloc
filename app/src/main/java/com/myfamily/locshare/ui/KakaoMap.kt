@@ -49,6 +49,18 @@ import com.myfamily.locshare.data.Place
 import com.myfamily.locshare.data.TrackPoint
 
 /** 지도를 특정 위치로 옮기라는 요청. 같은 좌표라도 다시 이동시키려면 token을 바꾼다. */
+/** 지도 종류 전환 아이콘 (Material "layers") */
+val LayersIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.material.icons.materialIcon("Layers") {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+                "M11.99,18.54l-7.37,-5.73L3,14.07l9,7 9,-7 -1.63,-1.27 -7.38,5.74zM12,16l7.36,-5.73L21,9l-9,-7 -9,7 1.63,1.27L12,16z",
+            ),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.Black),
+        )
+    }
+}
+
 /** 일반/위성 지도 선택 (모든 지도 화면 공통, 앱을 껐다 켜도 유지) */
 object MapStyle {
     var satellite by androidx.compose.runtime.mutableStateOf(false)
@@ -292,16 +304,15 @@ fun FamilyMapView(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
         }
-        if (showTypeButton) androidx.compose.material3.Surface(
+        if (showTypeButton) androidx.compose.material3.SmallFloatingActionButton(
             onClick = { MapStyle.toggle(ctx) },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).then(Modifier.size(42.dp)),
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = Color.White.copy(alpha = 0.94f),
-            shadowElevation = 4.dp,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(if (satellite) "일반" else "위성", fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color(0xFF2962FF))
-            }
+            androidx.compose.material3.Icon(
+                LayersIcon,
+                contentDescription = if (satellite) "일반 지도" else "위성 지도",
+                tint = if (satellite) Color(0xFF2962FF) else androidx.compose.material3.LocalContentColor.current,
+            )
         }
     }
 }
