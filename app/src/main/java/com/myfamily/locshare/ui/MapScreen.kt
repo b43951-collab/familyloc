@@ -94,6 +94,7 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
             selectedId = selectedId,
             focus = focus,
             onMemberClick = { selectedId = it },
+            showTypeButton = false,
         )
 
         val ringing by Ringer.ringing.collectAsState()
@@ -192,6 +193,29 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.End,
         ) {
+            SmallFloatingActionButton(onClick = { MapStyle.toggle(ctx) }) {
+                Text(if (MapStyle.satellite) "일반" else "위성", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+            SmallFloatingActionButton(onClick = {
+                // 선택한 가족(없으면 내) 위치의 로드뷰를 카카오맵(앱 또는 웹)으로 연다
+                val t = selected ?: me
+                if (t == null || (t.lat == 0.0 && t.lng == 0.0)) {
+                    Toast.makeText(ctx, "위치를 아직 몰라요", Toast.LENGTH_SHORT).show()
+                } else {
+                    try {
+                        ctx.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://map.kakao.com/link/roadview/${t.lat},${t.lng}"),
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        Toast.makeText(ctx, "로드뷰를 열 수 없어요", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }) {
+                Text("로드뷰", fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            }
             SmallFloatingActionButton(
                 onClick = { showSos = true },
                 containerColor = Color(0xFFD32F2F),

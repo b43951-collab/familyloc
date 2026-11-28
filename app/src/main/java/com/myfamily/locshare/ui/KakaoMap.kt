@@ -49,6 +49,23 @@ import com.myfamily.locshare.data.Place
 import com.myfamily.locshare.data.TrackPoint
 
 /** 지도를 특정 위치로 옮기라는 요청. 같은 좌표라도 다시 이동시키려면 token을 바꾼다. */
+/** 일반/위성 지도 선택 (모든 지도 화면 공통, 앱을 껐다 켜도 유지) */
+object MapStyle {
+    var satellite by androidx.compose.runtime.mutableStateOf(false)
+    private var loaded = false
+
+    fun init(ctx: android.content.Context) {
+        if (loaded) return
+        loaded = true
+        satellite = ctx.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE).getBoolean("satellite", false)
+    }
+
+    fun toggle(ctx: android.content.Context) {
+        satellite = !satellite
+        ctx.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("satellite", satellite).apply()
+    }
+}
+
 data class MapFocus(val lat: Double, val lng: Double, val zoom: Double?, val token: Long)
 
 private val bmpCache = HashMap<String, Bitmap>()
@@ -125,6 +142,8 @@ fun FamilyMapView(
     /** 장소 편집용: 지도 가운데 기준 이 반경(m)이 화면에서 몇 px인지 알려준다 */
     previewRadiusM: Int? = null,
     onPreviewPx: ((Float) -> Unit)? = null,
+    /** false면 일반/위성 전환 버튼을 이 지도 위에 그리지 않는다 (화면이 따로 배치할 때) */
+    showTypeButton: Boolean = true,
 ) {
     val ctx = LocalContext.current
     var kakaoMap by remember { mutableStateOf<KakaoMap?>(null) }
@@ -136,8 +155,8 @@ fun FamilyMapView(
     val pxCallback by rememberUpdatedState(onPreviewPx)
     var camTick by remember { mutableStateOf(0) }
     // 일반 ↔ 위성(스카이뷰) 전환. 선택은 기억해서 모든 지도 화면에 같이 적용
-    val mapPrefs = remember { ctx.getSharedPreferences("map_prefs", android.content.Context.MODE_PRIVATE) }
-    var satellite by remember { mutableStateOf(mapPrefs.getBoolean("satellite", false)) }
+    MapStyle.init(ctx)
+    val satellite = MapStyle.satellite
     LaunchedEffect(kakaoMap, satellite) {
         val map = kakaoMap ?: return@LaunchedEffect
         try {
@@ -273,11 +292,8 @@ fun FamilyMapView(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp),
             )
         }
-        androidx.compose.material3.Surface(
-            onClick = {
-                satellite = !satellite
-                mapPrefs.edit().putBoolean("satellite", satellite).apply()
-            },
+        if (showTypeButton) androidx.compose.material3.Surface(
+            onClick = { MapStyle.toggle(ctx) },
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).then(Modifier.size(42.dp)),
             shape = androidx.compose.foundation.shape.CircleShape,
             color = Color.White.copy(alpha = 0.94f),
