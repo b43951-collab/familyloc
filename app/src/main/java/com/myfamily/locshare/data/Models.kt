@@ -69,6 +69,6 @@ data class Settings(
     val selfAlert: Boolean = false,
     /** 배터리 부족 알림: 켜기/끄기, 저장된 장소 안에서도 알릴지, 기준 % */
     val lowBatOn: Boolean = true,
-    val lowBatPlaces: Boolean = true,
+    val lowBatPlaces: Boolean = false,
     val lowBatLevel: Int = 10,
 )

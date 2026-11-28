@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -277,7 +278,7 @@ fun FamilyMapView(
                 satellite = !satellite
                 mapPrefs.edit().putBoolean("satellite", satellite).apply()
             },
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(42.dp),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).then(Modifier.size(42.dp)),
             shape = androidx.compose.foundation.shape.CircleShape,
             color = Color.White.copy(alpha = 0.94f),
             shadowElevation = 4.dp,

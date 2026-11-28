@@ -48,7 +48,7 @@ class LocalFamilyRepository(context: Context) : FamilyRepository {
             muted = prefs.getStringSet("muted_ids", emptySet())?.toSet() ?: emptySet(),
             selfAlert = prefs.getBoolean("self_alert", false),
             lowBatOn = prefs.getBoolean("lowbat_on", true),
-            lowBatPlaces = prefs.getBoolean("lowbat_places", true),
+            lowBatPlaces = prefs.getBoolean("lowbat_places", false),
             lowBatLevel = prefs.getInt("lowbat_level", 10),
         )
     )
