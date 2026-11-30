@@ -292,6 +292,11 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
             publish()
         }
 
+        // 서버 연결 상태 (진단 로그용)
+        listen(db.getReference(".info/connected")) { s ->
+            DiagLog.log("서버 연결 " + if (s.getValue(Boolean::class.java) == true) "됨" else "끊김")
+        }
+
         // 위치
         listen(db.getReference("circles/$c/loc")) { s ->
             locs.clear()
@@ -343,9 +348,17 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
                 val t = (ch.num("t") ?: 0.0).toLong()
                 val kind = ch.child("kind").value as? String ?: "INFO"
                 val by = ch.child("uid").value as? String
-                list.add(AlertEvent(id, text, t, kind))
+                list.add(AlertEvent(id, text, t, kind, by ?: ""))
                 val mutedHere = (kind == "ARRIVE" || kind == "LEAVE") && by != null && by in _settings.value.muted
-                if (seen.add(id) && !firstLoad && by != uid && !mutedHere) Notifier.alert(app, text)
+                if (seen.add(id) && !firstLoad) {
+                    val why = when {
+                        by == uid -> "내 이벤트라 팝업 생략"
+                        mutedHere -> "알림 꺼 둔 가족이라 팝업 생략"
+                        else -> null
+                    }
+                    DiagLog.log("이벤트 수신: $text" + (why?.let { " → $it" } ?: " → 팝업 표시 시도"))
+                    if (why == null) Notifier.alert(app, text)
+                }
             }
             eventsInit = true
             list.reverse() // 최신이 위로
@@ -467,6 +480,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         val c = cid ?: return
         myLast = Loc(lat, lng, accuracyM, speedMps, battery, charging, time, true)
         addSample(u, time, lat, lng, speedMps)
+        DiagLog.logEvery("loc", 60_000L, "위치 수신 정확도 ${accuracyM.toInt()}m, 속도 ${"%.1f".format(speedMps)}m/s, 배터리 $battery%${if (charging) " 충전" else ""}")
         val recorded = history.append(lat, lng, time)
         if (speedMps >= 1.0f) lastMoveAt = time
         evaluateMe(lat, lng, accuracyM, time)
@@ -589,7 +603,10 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
     private var lastMoveAt = 0L
 
     private fun evaluateMe(lat: Double, lng: Double, acc: Float, time: Long) {
-        if (acc > 100f) return // 오차가 큰 위치는 도착/출발 판정에서 제외
+        if (acc > 100f) {
+            DiagLog.logEvery("acc", 60_000L, "정확도 ${acc.toInt()}m(>100m)라 도착/출발 판정에서 제외")
+            return // 오차가 큰 위치는 도착/출발 판정에서 제외
+        }
         val ps = _places.value
         val prev = insideMe
         if (prev == null) {
@@ -598,6 +615,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
             for (p in ps) if (Geo.distM(lat, lng, p.lat, p.lng) <= p.radiusM) init.add(p.id)
             insideMe = init
             pending.clear()
+            DiagLog.log("도착/출발 기준 위치 설정 (현재 장소 안: ${init.size}곳)")
             return
         }
         val cur = HashSet(prev)
@@ -609,19 +627,30 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
             val limit = if (was) p.radiusM + maxOf(30f, acc) else p.radiusM.toFloat()
             val raw = d <= limit
             // 최근 5분 안에 움직인 적이 없으면(가만히 있으면) GPS가 튀어도 도착/출발로 보지 않는다
-            if (raw == was || time - lastMoveAt > 5 * 60_000L) {
+            if (raw == was) {
                 pending.remove(p.id)
+                continue
+            }
+            val kindTxt = if (raw) "도착" else "출발"
+            if (time - lastMoveAt > 5 * 60_000L) {
+                pending.remove(p.id)
+                DiagLog.logEvery("mv_${p.id}", 120_000L, "${p.name} $kindTxt 후보지만 최근 5분 움직임이 없어 무시 (거리 ${d.toInt()}m, 반경 ${p.radiusM}m)")
                 continue
             }
             val n = (pending[p.id] ?: 0) + 1
             if (n < 2) {
                 pending[p.id] = n
+                DiagLog.log("${p.name} $kindTxt 후보 1/2 (거리 ${d.toInt()}m, 반경 ${p.radiusM}m) → 다음 위치에서 한 번 더 확인")
                 continue
             }
             pending.remove(p.id)
             if (raw) cur.add(p.id) else cur.remove(p.id)
             val last = lastEventAt[p.id] ?: 0L
-            if (now - last < 120_000L) continue // 쿨다운 2분: 상태만 바꾸고 알림은 생략
+            if (now - last < 120_000L) {
+                DiagLog.log("${p.name} $kindTxt 확정이지만 쿨다운(2분) 중이라 알림 생략")
+                continue // 쿨다운 2분: 상태만 바꾸고 알림은 생략
+            }
+            DiagLog.log("${p.name} $kindTxt 확정 → " + if (p.shared) "가족에게 알림 전송" else "나만 보기 장소 (내 알림 설정에 따름)")
             lastEventAt[p.id] = now
             val arrive = "$who ${p.name}에 도착했어요"
             val leave = "$who ${p.name}에서 출발했어요"
@@ -677,6 +706,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         m["t"] = ServerValue.TIMESTAMP
         m["kind"] = kind
         m["uid"] = uid ?: ""
+        DiagLog.log("이벤트 전송: $text")
         db.getReference("circles/$c/events").push().setValue(m)
         // 내 폰에도 알림 (다른 가족은 DB 변경을 감지해서 알림). 내 도착/출발은 설정에서 켠 경우만
         if ((kind != "ARRIVE" && kind != "LEAVE") || _settings.value.selfAlert) Notifier.alert(app, text)

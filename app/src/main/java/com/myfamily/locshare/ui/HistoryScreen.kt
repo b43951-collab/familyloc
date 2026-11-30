@@ -97,6 +97,29 @@ private fun totalDistance(track: List<TrackPoint>): Double {
     return sum
 }
 
+/** 기록 공백: 점과 점 사이가 20분 넘게 비어 있는 구간. 위치를 못 받았다는 뜻 (정지 중에도 10분마다 점이 남아요). */
+private data class Gap(val from: Long, val to: Long)
+
+private const val GAP_MS = 20 * 60_000L
+
+private fun computeGaps(track: List<TrackPoint>, winFrom: Long, winTo: Long): List<Gap> {
+    if (winTo <= winFrom) return emptyList()
+    if (track.isEmpty()) return if (winTo - winFrom > GAP_MS) listOf(Gap(winFrom, winTo)) else emptyList()
+    val out = ArrayList<Gap>()
+    if (track.first().t - winFrom > GAP_MS) out.add(Gap(winFrom, track.first().t))
+    for (i in 1 until track.size) {
+        if (track[i].t - track[i - 1].t > GAP_MS) out.add(Gap(track[i - 1].t, track[i].t))
+    }
+    if (winTo - track.last().t > GAP_MS) out.add(Gap(track.last().t, winTo))
+    return out
+}
+
+private fun slotText(v: Float): String {
+    val m = (v * 30).toInt()
+    return String.format(java.util.Locale.US, "%02d:%02d", m / 60, m % 60)
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(repo: FamilyRepository) {
     val members by repo.members.collectAsState()
@@ -111,9 +134,9 @@ fun HistoryScreen(repo: FamilyRepository) {
     val viewingMe = sel == null || sel.isMe
     val selKey = sel?.id ?: ""
 
-    val track by produceState(initialValue = emptyList<TrackPoint>(), range, reload, selKey) {
+    val trackState by produceState<List<TrackPoint>?>(initialValue = null, range, reload, selKey) {
         val (from, to) = bounds(range)
-        value = emptyList()
+        value = null
         value = if (viewingMe) {
             withContext(Dispatchers.IO) { repo.history(from, to) }
         } else {
@@ -122,6 +145,22 @@ fun HistoryScreen(repo: FamilyRepository) {
             }
         }
     }
+
+    val loaded = trackState != null
+    val rawTrack = trackState ?: emptyList()
+
+    // 시간대 선택 (오늘/어제만): 30분 단위 0~48칸
+    var slotStart by rememberSaveable(range) { mutableStateOf(0f) }
+    var slotEnd by rememberSaveable(range) { mutableStateOf(48f) }
+    var timeOpen by rememberSaveable { mutableStateOf(false) }
+    val dayMode = range != 2
+    val rFrom = bounds(range).first
+    val nowMs = System.currentTimeMillis()
+    val winFrom = if (dayMode) rFrom + (slotStart * 1_800_000L).toLong() else rFrom
+    val winTo = if (dayMode) minOf(rFrom + (slotEnd * 1_800_000L).toLong(), nowMs) else nowMs
+    val track = remember(rawTrack, winFrom, winTo) { rawTrack.filter { it.t in winFrom..winTo } }
+    val gaps = remember(track, winFrom, winTo, loaded) { if (loaded) computeGaps(track, winFrom, winTo) else emptyList() }
+    var gapOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -163,9 +202,61 @@ fun HistoryScreen(repo: FamilyRepository) {
                 .padding(start = 12.dp, end = 12.dp, top = 4.dp)
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                if (track.isEmpty()) {
+                if (dayMode) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "시간대 ${slotText(slotStart)} ~ ${slotText(slotEnd)}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { timeOpen = !timeOpen }) {
+                            Text(if (timeOpen) "접기 ▴" else "조정 ▾", fontSize = 13.sp)
+                        }
+                    }
+                    if (timeOpen) {
+                        androidx.compose.material3.RangeSlider(
+                            value = slotStart..slotEnd,
+                            onValueChange = { slotStart = it.start; slotEnd = it.endInclusive },
+                            valueRange = 0f..48f,
+                            steps = 47,
+                        )
+                    }
+                }
+                if (loaded) {
+                    if (gaps.isEmpty()) {
+                        if (rawTrack.isNotEmpty()) Text("✅ 이 시간대 기록 공백 없음", fontSize = 12.sp, color = Color(0xFF2E7D32))
+                    } else {
+                        val totalMin = gaps.sumOf { it.to - it.from } / 60_000L
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "⚠ 기록 공백 ${gaps.size}건 (합계 ${totalMin / 60}시간 ${totalMin % 60}분)",
+                                fontSize = 12.sp,
+                                color = Color(0xFFD32F2F),
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { gapOpen = !gapOpen }) { Text(if (gapOpen) "접기 ▴" else "보기 ▾", fontSize = 13.sp) }
+                        }
+                        if (gapOpen) {
+                            Column(Modifier.heightIn(max = 110.dp).verticalScroll(rememberScrollState())) {
+                                gaps.forEach { g ->
+                                    val mins = (g.to - g.from) / 60_000L
+                                    Text(
+                                        "${Fmt.dateTime(g.from)} ~ ${Fmt.hm(g.to)}  위치 기록 없음 (${mins / 60}시간 ${mins % 60}분)",
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!loaded) {
+                    Text("불러오는 중…", fontSize = 12.sp, color = Color.Gray)
+                } else if (track.isEmpty()) {
                     Text(
-                        if (viewingMe) "이 기간에 기록이 없어요. 위치 공유를 켜고 조금 움직이면 쌓여요."
+                        if (rawTrack.isNotEmpty()) "이 시간대에는 기록이 없어요."
+                        else if (viewingMe) "이 기간에 기록이 없어요. 위치 공유를 켜고 조금 움직이면 쌓여요."
                         else "기록이 없어요. 상대 폰이 최신 버전이고 위치 공유가 켜져 있어야 쌓여요. (최근 7일 보관)",
                         fontSize = 12.sp,
                         color = Color.Gray,

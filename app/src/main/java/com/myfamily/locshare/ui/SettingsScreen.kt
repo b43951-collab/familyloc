@@ -453,6 +453,10 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
                     settings.demo,
                 ) { repo.setDemo(it) }
                 Spacer(Modifier.height(6.dp))
+                var showDiag by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { showDiag = true }, modifier = Modifier.fillMaxWidth()) { Text("진단 로그 보기") }
+                if (showDiag) DiagLogDialog { showDiag = false }
+                Spacer(Modifier.height(6.dp))
                 val updCtx = LocalContext.current
                 OutlinedButton(
                     onClick = { com.myfamily.locshare.util.UpdateManager.check(updCtx, manual = true) },

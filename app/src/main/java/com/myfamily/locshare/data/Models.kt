@@ -38,6 +38,8 @@ data class AlertEvent(
     val text: String,
     val time: Long,
     val kind: String,
+    /** 이벤트를 만든 가족의 uid (예전 기록은 빈 값) */
+    val by: String = "",
 )
 
 data class Profile(

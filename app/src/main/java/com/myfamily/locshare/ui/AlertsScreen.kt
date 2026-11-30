@@ -15,6 +15,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -34,7 +41,11 @@ import com.myfamily.locshare.util.Fmt
 
 @Composable
 fun AlertsScreen(repo: FamilyRepository) {
-    val events by repo.events.collectAsState()
+    val allEvents by repo.events.collectAsState()
+    val members by repo.members.collectAsState()
+    // 가족 선택 (null = 전체)
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val events = if (selectedId == null) allEvents else allEvents.filter { it.by == selectedId }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -50,10 +61,30 @@ fun AlertsScreen(repo: FamilyRepository) {
             }
         }
 
+        if (members.size > 1) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(selected = selectedId == null, onClick = { selectedId = null }, label = { Text("전체") })
+                members.forEach { m ->
+                    FilterChip(
+                        selected = selectedId == m.id,
+                        onClick = { selectedId = m.id },
+                        label = { Text(if (m.isMe) "나" else m.name) },
+                    )
+                }
+            }
+        }
+
         if (events.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "아직 알림이 없어요.\n장소를 등록하면 가족이 도착/출발할 때 여기에 쌓여요.",
+                    if (selectedId != null) "이 가족의 알림이 아직 없어요."
+                    else "아직 알림이 없어요.\n장소를 등록하면 가족이 도착/출발할 때 여기에 쌓여요.",
                     color = Color.Gray,
                     fontSize = 14.sp,
                 )

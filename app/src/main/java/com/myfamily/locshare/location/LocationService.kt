@@ -89,6 +89,8 @@ class LocationService : Service() {
     override fun onCreate() {
         super.onCreate()
         client = LocationServices.getFusedLocationProviderClient(this)
+        com.myfamily.locshare.data.DiagLog.init(this)
+        com.myfamily.locshare.data.DiagLog.log("위치 서비스 시작")
         Notifier.ensureChannels(this)
         scope.launch {
             combine(viewing, repo.settings) { v, s -> v to s.mode }.collect {
@@ -146,6 +148,7 @@ class LocationService : Service() {
         }
         val key = "$interval/$priority"
         if (key == activeKey) return
+        com.myfamily.locshare.data.DiagLog.log("위치 요청 변경: ${interval / 1000}초 간격, ${if (priority == Priority.PRIORITY_HIGH_ACCURACY) "높은 정확도" else "균형"} (모드 $mode${if (boosting) ", 실시간" else if (moving) ", 이동 중" else ", 정지"})")
 
         callback?.let { client.removeLocationUpdates(it) }
         val cb = object : LocationCallback() {
@@ -161,6 +164,7 @@ class LocationService : Service() {
             callback = cb
             activeKey = key
         } catch (e: SecurityException) {
+            com.myfamily.locshare.data.DiagLog.log("⚠ 위치 권한 오류로 서비스 종료")
             stopSelf()
         }
     }
@@ -227,6 +231,7 @@ class LocationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        com.myfamily.locshare.data.DiagLog.log("위치 서비스 종료")
         callback?.let { client.removeLocationUpdates(it) }
         callback = null
         activeKey = ""

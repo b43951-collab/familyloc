@@ -13,6 +13,8 @@ class FamilyApp : Application() {
 
         KakaoMapSdk.init(this, KakaoConfig.NATIVE_APP_KEY)
 
+        com.myfamily.locshare.data.DiagLog.init(this)
+        com.myfamily.locshare.data.DiagLog.log("앱 시작")
         Notifier.ensureChannels(this)
 
         // 서버 연동 구현. (서버 없이 체험만 하려면 LocalFamilyRepository(this) 로 바꾸면 됩니다)

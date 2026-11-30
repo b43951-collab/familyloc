@@ -47,6 +47,12 @@ object Notifier {
     fun alert(ctx: Context, text: String) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val imp = nm.getNotificationChannel(CH_ALERT)?.importance
+            if (!nm.areNotificationsEnabled() || imp == NotificationManager.IMPORTANCE_NONE) {
+                com.myfamily.locshare.data.DiagLog.log("⚠ 팝업 실패: 앱 알림이 꺼져 있어요 (\"$text\")")
+                return
+            }
+            com.myfamily.locshare.data.DiagLog.log("팝업 표시: $text")
             val n = Notification.Builder(ctx, CH_ALERT)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("어디찌?")
@@ -56,7 +62,7 @@ object Notifier {
                 .build()
             nm.notify((System.nanoTime() and 0x7FFFFFFF).toInt(), n)
         } catch (e: Exception) {
-            // 알림 권한이 없는 경우 등은 무시
+            com.myfamily.locshare.data.DiagLog.log("⚠ 팝업 오류: ${e.javaClass.simpleName}")
         }
     }
 }
