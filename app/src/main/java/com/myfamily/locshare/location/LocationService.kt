@@ -144,7 +144,7 @@ class LocationService : Service() {
             priority = Priority.PRIORITY_HIGH_ACCURACY
         } else {
             interval = when (mode) { 0 -> 600_000L; 1 -> 300_000L; 3 -> 30_000L; else -> 120_000L }
-            priority = if (mode == 3) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+            priority = if (mode >= 2) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         }
         val key = "$interval/$priority"
         if (key == activeKey) return

@@ -1,5 +1,7 @@
 package com.myfamily.locshare.data
 
+import android.os.Handler
+import android.os.Looper
 import android.content.Context
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -481,7 +483,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         myLast = Loc(lat, lng, accuracyM, speedMps, battery, charging, time, true)
         addSample(u, time, lat, lng, speedMps)
         DiagLog.logEvery("loc", 60_000L, "위치 수신 정확도 ${accuracyM.toInt()}m, 속도 ${"%.1f".format(speedMps)}m/s, 배터리 $battery%${if (charging) " 충전" else ""}")
-        val recorded = history.append(lat, lng, time)
+        val recorded = if (accuracyM <= 100f) history.append(lat, lng, time) else false
         if (speedMps >= 1.0f) lastMoveAt = time
         evaluateMe(lat, lng, accuracyM, time)
         checkLowBattery(battery, charging)
@@ -699,6 +701,17 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         }
     }
 
+    private fun sendEvent(c: String, m: Map<String, Any>, tries: Int) {
+        db.getReference("circles/$c/events").push().setValue(m).addOnCompleteListener { t ->
+            if (t.isSuccessful) {
+                DiagLog.log("이벤트 서버 저장 완료")
+            } else {
+                DiagLog.log("⚠ 이벤트 저장 실패(${tries + 1}회): ${t.exception?.message}")
+                if (tries < 3) Handler(Looper.getMainLooper()).postDelayed({ sendEvent(c, m, tries + 1) }, 15_000L * (tries + 1))
+            }
+        }
+    }
+
     private fun pushEvent(kind: String, text: String) {
         val c = cid ?: return
         val m = HashMap<String, Any>()
@@ -707,7 +720,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         m["kind"] = kind
         m["uid"] = uid ?: ""
         DiagLog.log("이벤트 전송: $text")
-        db.getReference("circles/$c/events").push().setValue(m)
+        sendEvent(c, m, 0)
         // 내 폰에도 알림 (다른 가족은 DB 변경을 감지해서 알림). 내 도착/출발은 설정에서 켠 경우만
         if ((kind != "ARRIVE" && kind != "LEAVE") || _settings.value.selfAlert) Notifier.alert(app, text)
     }
