@@ -175,6 +175,7 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
                         arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
                             Manifest.permission.ACCESS_COARSE_LOCATION,
+                            Manifest.permission.ACTIVITY_RECOGNITION,
                         )
                     )
                 }

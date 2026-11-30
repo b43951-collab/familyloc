@@ -119,6 +119,10 @@ object Perms {
         if (Build.VERSION.SDK_INT < 29) fine(ctx)
         else granted(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 
+    fun activity(ctx: Context): Boolean =
+        if (Build.VERSION.SDK_INT < 29) true
+        else granted(ctx, Manifest.permission.ACTIVITY_RECOGNITION)
+
     fun notifications(ctx: Context): Boolean =
         if (Build.VERSION.SDK_INT < 33) true
         else granted(ctx, Manifest.permission.POST_NOTIFICATIONS)

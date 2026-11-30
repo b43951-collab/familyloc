@@ -82,6 +82,9 @@ class LocationService : Service() {
     private var slowCount = 0
     private var boostUntil = 0L
     private var lastFix: Location? = null
+    private var lastHandleAt = 0L
+    private var okFix: Location? = null
+    private var cand: Location? = null
 
     private val repo: FamilyRepository
         get() = ServiceLocator.repo
@@ -99,6 +102,29 @@ class LocationService : Service() {
         }
         scope.launch {
             repo.members.collect { checkDistance() }
+        }
+        ActivityMonitor.start(this)
+        lastHandleAt = SystemClock.elapsedRealtime()
+        scope.launch {
+            // 활동이 바뀌면(정지↔이동) 위치 요청을 즉시 다시 계산
+            ActivityMonitor.changes.collect {
+                if (ActivityMonitor.isMoving()) { moving = true; slowCount = 0 }
+                else if (ActivityMonitor.isStill()) { moving = false; slowCount = 3 }
+                applyRequest()
+            }
+        }
+        scope.launch {
+            // 거리 조건 때문에 오래 위치가 안 오면 한 번 직접 확인 (다른 가족에게 '오래된 위치'로 보이지 않게)
+            while (true) {
+                delay(60_000L)
+                if (SystemClock.elapsedRealtime() - lastHandleAt > 8 * 60_000L) {
+                    try {
+                        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                            .addOnSuccessListener { l -> if (l != null) handle(l) }
+                    } catch (e: SecurityException) { }
+                    lastHandleAt = SystemClock.elapsedRealtime()
+                }
+            }
         }
     }
 
@@ -146,9 +172,11 @@ class LocationService : Service() {
             interval = when (mode) { 0 -> 600_000L; 1 -> 300_000L; 3 -> 30_000L; else -> 120_000L }
             priority = if (mode >= 2) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
         }
-        val key = "$interval/$priority"
+        // 정지 확정(활동인식) + 실시간 아님 → 10m 이상 움직여야 새 위치를 받음 (실내 흔들림 제거)
+        val gate = if (!boosting && !moving && ActivityMonitor.isStill()) 10f else 0f
+        val key = "$interval/$priority/$gate"
         if (key == activeKey) return
-        com.myfamily.locshare.data.DiagLog.log("위치 요청 변경: ${interval / 1000}초 간격, ${if (priority == Priority.PRIORITY_HIGH_ACCURACY) "높은 정확도" else "균형"} (모드 $mode${if (boosting) ", 실시간" else if (moving) ", 이동 중" else ", 정지"})")
+        com.myfamily.locshare.data.DiagLog.log("위치 요청 변경: ${interval / 1000}초 간격, ${if (priority == Priority.PRIORITY_HIGH_ACCURACY) "높은 정확도" else "균형"} (모드 $mode${if (boosting) ", 실시간" else if (moving) ", 이동 중" else ", 정지"}${if (gate > 0f) ", 거리조건 ${gate.toInt()}m" else ""})")
 
         callback?.let { client.removeLocationUpdates(it) }
         val cb = object : LocationCallback() {
@@ -158,6 +186,7 @@ class LocationService : Service() {
         }
         val req = LocationRequest.Builder(priority, interval)
             .setMinUpdateIntervalMillis(interval / 2)
+            .setMinUpdateDistanceMeters(gate)
             .build()
         try {
             client.requestLocationUpdates(req, cb, Looper.getMainLooper())
@@ -172,6 +201,9 @@ class LocationService : Service() {
     private fun handle(loc: Location) {
         if (loc.hasAccuracy() && loc.accuracy > 300f) return // 너무 부정확한 값은 버림
 
+        lastHandleAt = SystemClock.elapsedRealtime()
+        if (!acceptFix(loc)) return
+
         val prev = lastFix
         var speed = if (loc.hasSpeed()) loc.speed else 0f
         if (!loc.hasSpeed() && prev != null) {
@@ -180,7 +212,13 @@ class LocationService : Service() {
         }
         lastFix = loc
 
-        if (speed > 1.0f) {
+        if (ActivityMonitor.isMoving()) {
+            moving = true
+            slowCount = 0
+        } else if (ActivityMonitor.isStill() && speed < 3f) {
+            moving = false
+            slowCount = 3
+        } else if (speed > 1.0f) {
             moving = true
             slowCount = 0
         } else {
@@ -192,6 +230,37 @@ class LocationService : Service() {
         repo.onMyLocation(loc.latitude, loc.longitude, loc.accuracy, speed, pct, charging, System.currentTimeMillis())
         checkDistance()
         applyRequest()
+    }
+
+    /**
+     * 튀는 위치 제거: 직전 정상 위치에서 갑자기 멀어진 점은 바로 믿지 않고,
+     * 다음 위치도 그 근처일 때만 인정한다 (갔다가 되돌아오는 뾰족한 점 제거).
+     */
+    private fun acceptFix(loc: Location): Boolean {
+        val ok = okFix
+        if (ok == null || loc.time - ok.time > 10 * 60_000L) {
+            okFix = loc; cand = null
+            return true
+        }
+        val d = loc.distanceTo(ok)
+        val dt = maxOf(1f, (loc.time - ok.time) / 1000f)
+        val acc = if (loc.hasAccuracy()) loc.accuracy else 50f
+        val still = ActivityMonitor.isStill()
+        val limit = if (still) maxOf(80f, acc * 2f) else maxOf(150f, acc * 3f)
+        val jump = d > limit && (still || d / dt > 20f)
+        if (!jump) {
+            okFix = loc; cand = null
+            return true
+        }
+        val c = cand
+        if (c != null && loc.distanceTo(c) < maxOf(60f, acc)) {
+            com.myfamily.locshare.data.DiagLog.log("위치 이동 확인(2회 연속) ${d.toInt()}m")
+            okFix = loc; cand = null
+            return true
+        }
+        cand = loc
+        com.myfamily.locshare.data.DiagLog.log("⚠ 튀는 위치 제외: ${d.toInt()}m 이동, 정확도 ${acc.toInt()}m${if (still) " (정지 상태)" else ""}")
+        return false
     }
 
     private var farState = false
