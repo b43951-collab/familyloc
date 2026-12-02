@@ -75,7 +75,16 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
 
     val me = members.firstOrNull { it.isMe }
     val selected = members.firstOrNull { it.id == selectedId }
-    val needSetup = remember(tick) { !Perms.fine(ctx) || !Perms.background(ctx) }
+    val missingPerms = remember(tick) {
+        buildList {
+            if (!Perms.fine(ctx)) add("위치")
+            if (!Perms.background(ctx)) add("항상 허용")
+            if (!Perms.activity(ctx)) add("신체 활동")
+            if (!Perms.notifications(ctx)) add("알림")
+            if (!Perms.batteryExempt(ctx)) add("배터리 제한 없음")
+        }
+    }
+    val needSetup = missingPerms.isNotEmpty()
 
     // 지도를 열면 가족 폰에 "지금 위치 올려" 요청 (아이쉐어링처럼 실시간 느낌)
     LaunchedEffect(Unit) { repo.requestRefresh() }
@@ -178,7 +187,7 @@ fun MapScreen(repo: FamilyRepository, tick: Int, onOpenSettings: () -> Unit) {
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
                 ) {
                     Text(
-                        "⚠️ 위치 권한 설정이 필요해요. 탭해서 설정하기",
+                        "⚠️ 꺼진 권한: ${missingPerms.joinToString(", ")} · 탭해서 설정하기",
                         Modifier.padding(12.dp),
                         fontSize = 13.sp,
                     )

@@ -1,6 +1,10 @@
 package com.myfamily.locshare
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import com.myfamily.locshare.util.Perms
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -46,6 +50,29 @@ class MainActivity : ComponentActivity() {
     /** 화면이 다시 보일 때마다 증가 → 권한 상태 등을 다시 확인하게 하는 신호 */
     private val resumeTick = mutableIntStateOf(0)
 
+    /** 신체 활동·알림 권한 요청 결과 */
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        com.myfamily.locshare.location.ActivityMonitor.start(this)
+        resumeTick.intValue++
+    }
+
+    /** 꺼진 권한(신체 활동·알림)이 있으면 하루에 한 번 허용 팝업을 띄운다 (거부해도 다음 날 다시) */
+    private fun askMissingPermsDaily() {
+        if (!Perms.fine(this)) return // 위치 권한이 먼저
+        val missing = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 29 && !Perms.activity(this)) missing.add(Manifest.permission.ACTIVITY_RECOGNITION)
+        if (Build.VERSION.SDK_INT >= 33 && !Perms.notifications(this)) missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (missing.isEmpty()) return
+        val sp = getSharedPreferences("perm_prompt", MODE_PRIVATE)
+        val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.KOREA).format(java.util.Date())
+        if (sp.getString("day", "") == today) return
+        sp.edit().putString("day", today).apply()
+        try {
+            permLauncher.launch(missing.toTypedArray())
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repo = ServiceLocator.repo
@@ -69,6 +96,7 @@ class MainActivity : ComponentActivity() {
         if (repo.settings.value.sharing && repo.session.value == Session.READY) {
             LocationService.start(this)
         }
+        if (repo.session.value == Session.READY) askMissingPermsDaily()
     }
 
     override fun onStop() {
