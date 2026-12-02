@@ -73,6 +73,7 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
     val bg = remember(key) { Perms.background(ctx) }
     val noti = remember(key) { Perms.notifications(ctx) }
     val batt = remember(key) { Perms.batteryExempt(ctx) }
+    val act = remember(key) { Perms.activity(ctx) }
 
     fun afterPerm() {
         bump++
@@ -82,6 +83,12 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
     val fineLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { afterPerm() }
+    val actLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        com.myfamily.locshare.location.ActivityMonitor.start(ctx)
+        afterPerm()
+    }
     val notiLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { afterPerm() }
@@ -160,7 +167,7 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
         // ---------- 권한 · 절전 ----------
         item {
             SectionCard("권한 · 절전 설정 (삼성 갤럭시 필수)") {
-              val allOk = fine && bg && noti && batt
+              val allOk = fine && bg && noti && batt && act
               var permOpen by remember { mutableStateOf(false) }
               if (allOk && !permOpen) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,9 +182,15 @@ fun SettingsScreen(repo: FamilyRepository, tick: Int) {
                         arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
                             Manifest.permission.ACCESS_COARSE_LOCATION,
-                            Manifest.permission.ACTIVITY_RECOGNITION,
                         )
                     )
+                }
+                PermRow(
+                    "신체 활동", "정지/걷기/차량을 정확히 구분 (튀는 위치 줄이기)", act, "허용",
+                ) {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        actLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
                 }
                 PermRow(
                     "항상 허용", "앱을 꺼도 위치 공유 (권한 → 위치 → '항상 허용' 선택)", bg, "설정 열기",

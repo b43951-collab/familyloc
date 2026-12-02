@@ -85,6 +85,9 @@ class LocationService : Service() {
     private var lastHandleAt = 0L
     private var okFix: Location? = null
     private var cand: Location? = null
+    private var anchor: Location? = null
+    private var anchorAt = 0L
+    private var firstRejects = 0
 
     private val repo: FamilyRepository
         get() = ServiceLocator.repo
@@ -199,9 +202,13 @@ class LocationService : Service() {
     }
 
     private fun handle(loc: Location) {
-        if (loc.hasAccuracy() && loc.accuracy > 300f) return // 너무 부정확한 값은 버림
-
         lastHandleAt = SystemClock.elapsedRealtime()
+        if (loc.hasAccuracy() && loc.accuracy > 300f) return // 너무 부정확한 값은 버림
+        // 이동 중이 아닐 때 정확도 75m 초과 위치는 버림 (실내에서 '정확도 100m' 가짜 위치가 튀는 주범)
+        if (loc.hasAccuracy() && loc.accuracy > 75f && !moving) {
+            com.myfamily.locshare.data.DiagLog.logEvery("lowacc", 60_000L, "⚠ 정확도 ${loc.accuracy.toInt()}m 위치 제외 (정지 중)")
+            return
+        }
         if (!acceptFix(loc)) return
 
         val prev = lastFix
@@ -218,7 +225,7 @@ class LocationService : Service() {
         } else if (ActivityMonitor.isStill() && speed < 3f) {
             moving = false
             slowCount = 3
-        } else if (speed > 1.0f) {
+        } else if (speed > 1.0f && (!loc.hasAccuracy() || loc.accuracy <= 50f)) {
             moving = true
             slowCount = 0
         } else {
@@ -235,32 +242,61 @@ class LocationService : Service() {
     /**
      * 튀는 위치 제거: 직전 정상 위치에서 갑자기 멀어진 점은 바로 믿지 않고,
      * 다음 위치도 그 근처일 때만 인정한다 (갔다가 되돌아오는 뾰족한 점 제거).
+     * - 활동인식이 꺼져 있어도, 3분 넘게 30m 안에 머물렀으면 '정지'로 보고 60m 이상 튄 점을 거른다.
+     * - 위치가 한참 안 오다가 처음 오는 값도 예외 없이 확인한다.
      */
     private fun acceptFix(loc: Location): Boolean {
+        val acc = if (loc.hasAccuracy()) loc.accuracy else 50f
         val ok = okFix
-        if (ok == null || loc.time - ok.time > 10 * 60_000L) {
-            okFix = loc; cand = null
+        if (ok == null) {
+            if (acc > 80f && firstRejects < 3) {
+                firstRejects++
+                com.myfamily.locshare.data.DiagLog.log("⚠ 첫 위치 정확도 ${acc.toInt()}m라 제외 ($firstRejects/3)")
+                return false
+            }
+            firstRejects = 0
+            setOk(loc)
             return true
         }
         val d = loc.distanceTo(ok)
         val dt = maxOf(1f, (loc.time - ok.time) / 1000f)
-        val acc = if (loc.hasAccuracy()) loc.accuracy else 50f
-        val still = ActivityMonitor.isStill()
-        val limit = if (still) maxOf(80f, acc * 2f) else maxOf(150f, acc * 3f)
-        val jump = d > limit && (still || d / dt > 20f)
+        val a = anchor
+        val stillPrev = ActivityMonitor.isStill() ||
+            (a != null && ok.time - anchorAt >= 3 * 60_000L && ok.distanceTo(a) <= 30f)
+        val limit = if (stillPrev) maxOf(60f, acc * 1.5f) else maxOf(150f, acc * 3f)
+        val jump = d > limit && (stillPrev || d / dt > 20f || dt > 120f)
         if (!jump) {
-            okFix = loc; cand = null
+            setOk(loc)
+            cand = null
             return true
         }
         val c = cand
         if (c != null && loc.distanceTo(c) < maxOf(60f, acc)) {
             com.myfamily.locshare.data.DiagLog.log("위치 이동 확인(2회 연속) ${d.toInt()}m")
-            okFix = loc; cand = null
+            setOk(loc)
+            cand = null
             return true
         }
         cand = loc
-        com.myfamily.locshare.data.DiagLog.log("⚠ 튀는 위치 제외: ${d.toInt()}m 이동, 정확도 ${acc.toInt()}m${if (still) " (정지 상태)" else ""}")
+        com.myfamily.locshare.data.DiagLog.log("⚠ 튀는 위치 제외: ${d.toInt()}m 이동, 정확도 ${acc.toInt()}m${if (stillPrev) " (정지 상태)" else ""} → 8초 뒤 다시 확인")
+        scope.launch {
+            delay(8_000L)
+            try {
+                client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                    .addOnSuccessListener { l -> if (l != null) handle(l) }
+            } catch (_: SecurityException) {
+            }
+        }
         return false
+    }
+
+    private fun setOk(loc: Location) {
+        okFix = loc
+        val a = anchor
+        if (a == null || loc.distanceTo(a) > 30f) {
+            anchor = loc
+            anchorAt = loc.time
+        }
     }
 
     private var farState = false

@@ -49,7 +49,7 @@ object DiagLog {
 
     private fun trim(f: File) {
         val lines = f.readLines()
-        if (lines.size > 4000) f.writeText(lines.takeLast(3000).joinToString("\n") + "\n")
+        if (lines.size > 10000) f.writeText(lines.takeLast(8000).joinToString("\n") + "\n")
     }
 
     /** 최신이 위로 */
@@ -59,6 +59,21 @@ object DiagLog {
             if (!f.exists()) emptyList() else f.readLines().takeLast(max).reversed()
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /** 전체 로그를 (오래된 것부터) 텍스트 파일로 내보낸다. 공유용 */
+    fun exportFile(ctx: Context): File? = synchronized(lock) {
+        val f = file ?: return null
+        try {
+            val dir = File(ctx.applicationContext.cacheDir, "diag").also { it.mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val name = "eodijji_log_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.KOREA).format(Date()) + ".txt"
+            val out = File(dir, name)
+            if (f.exists()) f.copyTo(out, overwrite = true) else out.writeText("")
+            out
+        } catch (_: Exception) {
+            null
         }
     }
 

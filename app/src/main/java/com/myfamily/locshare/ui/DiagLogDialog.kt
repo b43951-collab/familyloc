@@ -1,6 +1,8 @@
 package com.myfamily.locshare.ui
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,19 +44,40 @@ fun DiagLogDialog(onClose: () -> Unit) {
             Column(Modifier.padding(12.dp)) {
                 Text("진단 로그 (최신이 위)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(
-                    "위치 수신, 도착/출발 판정, 알림 표시가 시각과 함께 남아요. 문제가 생기면 복사해서 보내 주세요.",
+                    "최근 며칠 치가 시각과 함께 남아요. 화면엔 최근 500줄만 보이고, '파일로 보내기'는 전체가 담겨요.",
                     fontSize = 12.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = {
+                        val f = DiagLog.exportFile(ctx)
+                        if (f == null) {
+                            Toast.makeText(ctx, "로그 파일을 만들 수 없어요", Toast.LENGTH_SHORT).show()
+                        } else {
+                            try {
+                                val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+                                val i = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "어디찌 진단 로그")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                ctx.startActivity(Intent.createChooser(i, "진단 로그 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (e: Exception) {
+                                Toast.makeText(ctx, "공유할 수 없어요: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }) { Text("파일로 보내기 (전체)") }
                     OutlinedButton(onClick = { lines = DiagLog.read(500) }) { Text("새로고침") }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = {
                         clip.setText(AnnotatedString(lines.joinToString("\n")))
                         Toast.makeText(ctx, "복사했어요", Toast.LENGTH_SHORT).show()
                     }) { Text("복사") }
                     OutlinedButton(onClick = { DiagLog.clear(); lines = emptyList() }) { Text("지우기") }
-                    Button(onClick = onClose) { Text("닫기") }
+                    OutlinedButton(onClick = onClose) { Text("닫기") }
                 }
                 if (lines.isEmpty()) {
                     Text("아직 기록이 없어요.", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
