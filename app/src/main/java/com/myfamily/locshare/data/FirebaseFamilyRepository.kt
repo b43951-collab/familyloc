@@ -487,7 +487,12 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         addSample(u, time, lat, lng, speedMps)
         DiagLog.logEvery("loc", 60_000L, "위치 수신 정확도 ${accuracyM.toInt()}m, 속도 ${"%.1f".format(speedMps)}m/s, 배터리 $battery%${if (charging) " 충전" else ""}")
         val recorded = if (accuracyM <= 100f) history.append(lat, lng, time) else false
-        if (speedMps >= 1.0f) lastMoveAt = time
+        // '움직였다' 판정: 천천히 걸을 때 GPS 속도가 1m/s 아래로 나와도 놓치지 않도록
+        // 속도(0.5m/s 이상) · 활동인식(걷기/차량) · 실제 위치 변화(25m 이상) 중 하나면 움직인 것으로 본다
+        val anchor = moveAnchor
+        val moved = accuracyM <= 50f && anchor != null && Geo.distM(anchor.first, anchor.second, lat, lng) >= 25.0
+        if ((speedMps >= 0.5f && accuracyM <= 30f) || moved || com.myfamily.locshare.location.ActivityMonitor.isMoving()) lastMoveAt = time
+        if (accuracyM <= 50f && (anchor == null || moved)) moveAnchor = lat to lng
         evaluateMe(lat, lng, accuracyM, time, speedMps)
         checkLowBattery(battery, charging)
         publish()
@@ -606,6 +611,7 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
      * 경계 GPS 흔들림 방지: 정확도 나쁜 위치 무시, 연속 2회 확인, 같은 장소 알림 쿨다운 1분.
      */
     private var lastMoveAt = 0L
+    private var moveAnchor: Pair<Double, Double>? = null
 
     private fun evaluateMe(lat: Double, lng: Double, acc: Float, time: Long, speed: Float) {
         if (acc > 100f) {
