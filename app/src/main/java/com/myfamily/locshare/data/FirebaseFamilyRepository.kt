@@ -360,7 +360,8 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
                             "늦게 도착한 알림(${(System.currentTimeMillis() - t) / 60000}분 전)이라 팝업 생략"
                         else -> null
                     }
-                    DiagLog.log("이벤트 수신: $text" + (why?.let { " → $it" } ?: " → 팝업 표시 시도"))
+                    val ageS = if (t > 0L) (System.currentTimeMillis() - t) / 1000 else -1L
+                    DiagLog.log("이벤트 수신: $text (폰 시각 기준 ${ageS}초 전 생성)" + (why?.let { " → $it" } ?: " → 팝업 표시 시도"))
                     if (why == null) Notifier.alert(app, text)
                 }
             }
@@ -723,9 +724,10 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
     }
 
     private fun sendEvent(c: String, m: Map<String, Any>, tries: Int) {
+        val started = System.currentTimeMillis()
         db.getReference("circles/$c/events").push().setValue(m).addOnCompleteListener { t ->
             if (t.isSuccessful) {
-                DiagLog.log("이벤트 서버 저장 완료")
+                DiagLog.log("이벤트 서버 저장 완료 (${(System.currentTimeMillis() - started) / 1000}초 걸림)")
             } else {
                 DiagLog.log("⚠ 이벤트 저장 실패(${tries + 1}회): ${t.exception?.message}")
                 if (tries < 3) Handler(Looper.getMainLooper()).postDelayed({ sendEvent(c, m, tries + 1) }, 15_000L * (tries + 1))
