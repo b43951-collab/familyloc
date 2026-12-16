@@ -261,8 +261,10 @@ class LocationService : Service() {
         val d = loc.distanceTo(ok)
         val dt = maxOf(1f, (loc.time - ok.time) / 1000f)
         val a = anchor
-        val stillPrev = ActivityMonitor.isStill() ||
-            (a != null && ok.time - anchorAt >= 3 * 60_000L && ok.distanceTo(a) <= 30f)
+        val fast = (loc.hasSpeed() && loc.speed >= 5f && acc <= 30f) ||
+            (ok.hasSpeed() && ok.speed >= 5f && ok.hasAccuracy() && ok.accuracy <= 30f)
+        val stillPrev = !fast && (ActivityMonitor.isStill() ||
+            (a != null && ok.time - anchorAt >= 3 * 60_000L && ok.distanceTo(a) <= 30f))
         val limit = if (stillPrev) maxOf(60f, acc * 1.5f) else maxOf(150f, acc * 3f)
         val jump = d > limit && (stillPrev || d / dt > 20f || dt > 120f)
         if (!jump) {
