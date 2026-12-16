@@ -635,7 +635,8 @@ class FirebaseFamilyRepository(context: Context) : FamilyRepository {
         for (p in ps) {
             val was = prev.contains(p.id)
             val d = Geo.distM(lat, lng, p.lat, p.lng)
-            val limit = if (was) p.radiusM + maxOf(30f, acc) else p.radiusM.toFloat()
+            // 경계에서 GPS가 흔들려 도착/출발이 번갈아 찍히지 않게: 나갈 땐 바깥 여유, 들어올 땐 안쪽 여유를 둔다
+            val limit = if (was) p.radiusM + maxOf(30f, acc) else p.radiusM - minOf(30f, p.radiusM * 0.3f)
             val raw = d <= limit
             if (raw) lastInsideAt[p.id] = time
             // 최근 5분 안에 움직인 적이 없으면(가만히 있으면) GPS가 튀어도 도착/출발로 보지 않는다
